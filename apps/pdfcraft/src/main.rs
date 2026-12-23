@@ -173,8 +173,7 @@ Options:
   --new-window                open a window of its own instead of passing the files to a running PdfCraft
   --create-images [images…]   put the images in one PDF and ask for the page DPI
   --combine files…            add the files to the Combine files tab, of a running PdfCraft if there is one
-  --control <PORT>            enable the UI control channel on 127.0.0.1:<PORT> (0: a free port, printed on stderr)
-  --control-token-file <FILE> the control channel's token, from FILE (or --control-token <TOKEN>)
+  Offline build. Updates, external links, system printing and agent control are disabled.
   --page N, --zoom 150, --layout continuous, --theme dark, …
                               view settings applied once the files are open
   -h, --help                  print this and exit
@@ -324,12 +323,8 @@ fn main() -> eframe::Result {
     // aws-lc detects the CPU's features here, where it used to before `main` (`init_crypto`).
     pdfcraft_engine::sign::init_crypto();
     let Some(raw_args) = prepare_launch() else { return Ok(()) };
-    // Windows: the update helper is a copy of this program started with `--finish-update`.
-    #[cfg(windows)]
-    if !is_nightly()
-        && let Some(result) = craft_update::self_update::finish(&pdfcraft_ui_egui::UPDATE_APP, &raw_args)
-    {
-        std::process::exit(i32::from(result.is_err()));
+    if raw_args.iter().any(|arg| arg == "--finish-update") {
+        usage_error("updates are disabled in this offline build");
     }
     // First, so the panic hook and every start-up warning are recorded.
     let logger = craft::platform::logs::install(craft::platform::logs::LogNames::new("pdfcraft"));
@@ -374,6 +369,9 @@ fn main() -> eframe::Result {
     let may_hand_off = startup.may_hand_off();
     let startup::Arguments { files, options, control_port, control_token, control_token_file, create_images, combine, two_paged, skipped, .. } =
         startup;
+    if control_port.is_some() || std::env::var_os("PDFCRAFT_CONTROL_PORT").is_some() {
+        usage_error("control server is disabled in this offline build");
+    }
     // A bad control configuration stops the launch before any window opens.
     // Nightly disables the control server so inherited stable env vars cannot open one.
     let control = if is_nightly() {
@@ -806,7 +804,7 @@ fn app_creator<'a>(
             // winit's focus sends to the whole system (#10340).
             app.raise_window = window_raise::raiser(window);
         }
-        app.set_startup_update_check(!is_nightly());
+        app.set_startup_update_check(false);
         app.printer_source = Some(pdfcraft_ui_egui::system_printers());
         app.two_sided_source = Some(pdfcraft_ui_egui::system_two_sided());
         app.os_key_store_ids = cfg!(any(target_os = "macos", target_os = "windows"));
@@ -820,7 +818,9 @@ fn app_creator<'a>(
         // `--control` was asked for: carrying on without the server would leave a script driving
         // nothing, so a port that can't be listened on stops the launch before any document opens.
         let mut launched_control = None;
-        if let Some((port, token)) = &control {
+        if pdfcraft_ui_egui::EXTERNAL_SERVICES
+            && let Some((port, token)) = &control
+        {
             let host = craft::ui::runtime::windows::WindowHost::of(&cc.egui_ctx);
             let (requests, listening) =
                 craft::automation::server::listen(*port, token.clone(), host).map_err(|e| format!("--control {port}: {e}"))?;
@@ -830,7 +830,8 @@ fn app_creator<'a>(
             app.attach_control(craft::automation::ControlChannel::new(requests), Some(listening));
         }
         // A nightly lets no agents into the window, nor does a run without a settings folder.
-        if !is_nightly()
+        if pdfcraft_ui_egui::EXTERNAL_SERVICES
+            && !is_nightly()
             && let Some(dir) = settings_dir()
         {
             app.with_agents(agents_link(&cc.egui_ctx, dir, control.is_some().then_some(launched_control)));

@@ -33,36 +33,6 @@ use std::time::{Duration, Instant};
 use pdfcraft_engine::export::ImageFormat;
 use pdfcraft_render::{PageRenderer, RenderConfig, RenderRequest, RequestKind, inspect};
 
-/// The `mcp` lines of [`USAGE`]: only a build with the `mcp` feature has the command.
-#[cfg(feature = "mcp")]
-macro_rules! mcp_usage {
-    () => {
-        "\
-pdfcraft-cli mcp    [--root DIR] [--compact] [--automation-read-root DIR] [--automation-write-root DIR]
-                    [--headless] [--when-closed launch|headless|error]
-                                                           MCP server on stdin/stdout (opt-in)
-                                                           while agents may use PdfCraft (Preferences › AI Integrations ›
-                                                           Let AI agents use this window; with the suite's AI-MCP flag,
-                                                           ArtCraft Launcher › Settings › AI agents), the ui_* tools drive
-                                                           the open window, found without a port or token; --headless never
-                                                           looks for it; --when-closed overrides what a closed app does
-                                                           (Preferences › AI Integrations)
-                                                           --compact lists a core set of tools plus tool_search and tool_call
-                                                           --automation-read-root / --automation-write-root confine the files the
-                                                           agent's tools read (open, combine, import, fonts, certificates…) and
-                                                           write (save, export, extract, split, reports…) to DIR, links followed;
-                                                           a root left out grants none of its access. --root, when also given,
-                                                           applies as well
-"
-    };
-}
-#[cfg(not(feature = "mcp"))]
-macro_rules! mcp_usage {
-    () => {
-        ""
-    };
-}
-
 mod check;
 mod commands;
 mod options;
@@ -100,11 +70,7 @@ pdfcraft-cli run    <tool> [key=value …] [--root DIR] [--out image.png]
 pdfcraft-cli run    --script steps.json [--root DIR] [--report]
                       [{\"tool\": \"doc_open\", \"args\": {…}}, …]; --report prints one JSON document for the run
 ",
-    mcp_usage!(),
-    "\
-pdfcraft-cli ui     --control PORT (--control-token-file FILE | --control-token TOKEN) <method> [key=value …] [--out shot.png]
-                                                           drive a running app started with --control PORT
-help and feedback: https://discord.gg/artcraft"
+    "Offline build. MCP and UI control are disabled."
 );
 
 fn main() -> ExitCode {
@@ -154,6 +120,7 @@ fn main() -> ExitCode {
         Some("tools") => tools(),
         Some("run") => run(&args[1..]),
         Some("batch") => batch::run(&args[1..]),
+        Some("ui" | "mcp") if !EXTERNAL_SERVICES => Err("UI control and MCP are disabled in this offline build".into()),
         Some("ui") => ui(&args[1..]),
         #[cfg(feature = "mcp")]
         Some("mcp") => mcp(&args[1..]),
@@ -212,3 +179,5 @@ fn version() -> Result<(), CliError> {
     stdout_line(format_args!("Source:  {}", pdfcraft_engine::links::GITHUB))?;
     Ok(())
 }
+
+const EXTERNAL_SERVICES: bool = false;

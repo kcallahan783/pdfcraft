@@ -552,6 +552,9 @@ impl TesseractCli {
     /// the program wrote to stderr (up to [`MAX_STDERR`] bytes, its end kept): some Tesseract
     /// versions print the `--list-langs` list there instead of on stdout.
     fn run_capture(&self, args: &[&str], timeout: Duration, max_output: u64) -> Result<(String, String), OcrError> {
+        if !EXTERNAL_PROGRAMS {
+            return Err(OcrError::Process("external OCR is disabled in this offline build".into()));
+        }
         let dir = TempDir::create()?;
         let out_path = dir.path.join("out.txt");
         let err_path = dir.path.join("err.txt");
@@ -1558,3 +1561,6 @@ mod process_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+const EXTERNAL_PROGRAMS: bool = false;

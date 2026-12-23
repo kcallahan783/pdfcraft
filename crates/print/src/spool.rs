@@ -70,6 +70,9 @@ pub(crate) fn print_ticket_provider() -> std::sync::MutexGuard<'static, ()> {
 
 /// The system's printers; none on a Windows installation without the print DLLs.
 pub fn printers() -> Vec<Printer> {
+    if !SYSTEM_PRINTING {
+        return Vec::new();
+    }
     if missing_print_dll().is_some() {
         return Vec::new();
     }
@@ -83,6 +86,9 @@ pub fn printers() -> Vec<Printer> {
 /// The system's print queues without asking any driver, so a Print dialog's list never waits on
 /// a printer (#2192); none on a Windows installation without the print DLLs, as [`printers`].
 pub fn printer_queues() -> Vec<Printer> {
+    if !SYSTEM_PRINTING {
+        return Vec::new();
+    }
     if missing_print_dll().is_some() {
         return Vec::new();
     }
@@ -95,6 +101,9 @@ pub fn printer_queues() -> Vec<Printer> {
 /// rendering filter); `Some(false)` for a GDI driver, `None` when it can't be read, on a Windows
 /// installation without the print DLLs, and on other systems. See [`gdi_driver`].
 pub fn xps_driver(printer: &str) -> Option<bool> {
+    if !SYSTEM_PRINTING {
+        return None;
+    }
     if missing_print_dll().is_some() {
         return None;
     }
@@ -108,6 +117,9 @@ pub fn xps_driver(printer: &str) -> Option<bool> {
 /// at all (#5838, #5940, #6155), so the copy for it has its transparent sheets flattened first
 /// (`pdfcraft_engine::spooler::spooler_copy`). False when that can't be told.
 pub fn gdi_driver(printer: &str) -> bool {
+    if !SYSTEM_PRINTING {
+        return false;
+    }
     xps_driver(printer) == Some(false)
 }
 
@@ -115,6 +127,9 @@ pub fn gdi_driver(printer: &str) -> bool {
 /// on the device, so call it off the UI thread. Unknown on a Windows installation without the
 /// print DLLs: reading it goes through them.
 pub fn two_sided(printer: &str) -> Option<bool> {
+    if !SYSTEM_PRINTING {
+        return None;
+    }
     if missing_print_dll().is_some() {
         return None;
     }
@@ -129,6 +144,9 @@ pub fn two_sided(printer: &str) -> Option<bool> {
 /// empty when it has none or on other platforms. Reads files and runs `lpoptions`, so call it
 /// when the user asks, not every frame.
 pub fn printer_options(printer: &str) -> Vec<PrinterOption> {
+    if !SYSTEM_PRINTING {
+        return Vec::new();
+    }
     printer_options_in(printer, "en")
 }
 
@@ -136,6 +154,9 @@ pub fn printer_options(printer: &str) -> Vec<PrinterOption> {
 /// `pt-br` or `zh-hans`) where its PPD has them (`*bg.Translation`, `*bg.InputSlot Tray2/…`);
 /// the driver's default names otherwise.
 pub fn printer_options_in(printer: &str, lang: &str) -> Vec<PrinterOption> {
+    if !SYSTEM_PRINTING {
+        return Vec::new();
+    }
     #[cfg(all(unix, not(target_arch = "wasm32")))]
     {
         printer_options_via_within(printer, std::path::Path::new("/etc/cups/ppd"), std::process::Command::new("lpoptions"), LPOPTIONS_LIMIT, lang)
@@ -435,6 +456,9 @@ fn spooled(job: &Job) -> Job {
 
 /// Submit a PDF to the system print spooler for the configured `job`.
 pub fn submit(pdf: &[u8], job: &Job) -> Result<String, crate::PrintError> {
+    if !SYSTEM_PRINTING {
+        return Err(crate::PrintError::Spool("System printing is disabled in this offline build".into()));
+    }
     if let Some(dll) = missing_print_dll() {
         return Err(unavailable(dll));
     }
@@ -451,6 +475,9 @@ pub fn submit(pdf: &[u8], job: &Job) -> Result<String, crate::PrintError> {
 /// [`submit`], told `(sent, sheets)` as each sheet reaches the spooler (Windows; CUPS takes the
 /// whole PDF at once and reports nothing).
 pub fn submit_with_progress(pdf: &[u8], job: &Job, progress: &mut dyn FnMut(usize, usize)) -> Result<String, crate::PrintError> {
+    if !SYSTEM_PRINTING {
+        return Err(crate::PrintError::Spool("System printing is disabled in this offline build".into()));
+    }
     if let Some(dll) = missing_print_dll() {
         return Err(unavailable(dll));
     }
@@ -480,11 +507,17 @@ pub(crate) fn spooled_pdf(pdf: &[u8], rename: bool) -> std::borrow::Cow<'_, [u8]
 
 /// Opens the printer driver's native Printing Preferences window (Windows `printui.dll`).
 pub fn open_printer_preferences(printer: &str) -> Result<(), crate::PrintError> {
+    if !SYSTEM_PRINTING {
+        return Err(crate::PrintError::Spool("System printing is disabled in this offline build".into()));
+    }
     craft_print::open_printer_preferences(printer).map_err(|e| crate::PrintError::Spool(e.to_string()))
 }
 
 /// Open the driver's per-job dialog under the same DLL and provider guards as submission.
 pub fn driver_settings_dialog(job: &mut Job, parent: Option<isize>) -> Result<bool, crate::PrintError> {
+    if !SYSTEM_PRINTING {
+        return Err(crate::PrintError::Spool("System printing is disabled in this offline build".into()));
+    }
     if let Some(dll) = missing_print_dll() {
         return Err(unavailable(dll));
     }
@@ -500,6 +533,9 @@ pub type Paper = (String, (f64, f64));
 /// Empty when the printer reports none or on platforms where driver capabilities are not queried.
 #[cfg(windows)]
 pub fn printer_papers(printer: &str) -> Vec<Paper> {
+    if !SYSTEM_PRINTING {
+        return Vec::new();
+    }
     // A call into a missing delay-loaded PrintTicket DLL would terminate the process (#2630).
     if missing_print_dll().is_some() {
         return Vec::new();
@@ -539,6 +575,9 @@ fn printer_papers_internal(printer: &str) -> Vec<Paper> {
 /// the web.
 #[cfg(not(windows))]
 pub fn printer_papers(printer: &str) -> Vec<Paper> {
+    if !SYSTEM_PRINTING {
+        return Vec::new();
+    }
     cups_paper_info(printer).0
 }
 
@@ -754,11 +793,17 @@ fn resolve_paper_name(papers: &[Paper], paper_pts: (f64, f64)) -> Paper {
 /// The default paper size configured for `printer` in the printer properties / DEVMODE.
 /// Returns `Some((name, (width, height)))` if readable.
 pub fn printer_default_paper(printer: &str) -> Option<Paper> {
+    if !SYSTEM_PRINTING {
+        return None;
+    }
     printer_paper_info(printer).1
 }
 
 /// Reads the supported paper sizes and the default paper size configured for `printer`.
 pub fn printer_paper_info(printer: &str) -> (Vec<Paper>, Option<Paper>) {
+    if !SYSTEM_PRINTING {
+        return (Vec::new(), None);
+    }
     if missing_print_dll().is_some() {
         return (Vec::new(), None);
     }
@@ -785,6 +830,9 @@ pub fn printer_paper_info(printer: &str) -> (Vec<Paper>, Option<Paper>) {
 /// settings (such as tray or quality) are not captured; general driver settings should
 /// be configured through [`open_printer_preferences`] (Properties…).
 pub fn show_printer_properties(printer: &str, parent: Option<isize>) -> Result<Option<Paper>, crate::PrintError> {
+    if !SYSTEM_PRINTING {
+        return Err(crate::PrintError::Spool("System printing is disabled in this offline build".into()));
+    }
     if let Some(dll) = missing_print_dll() {
         return Err(unavailable(dll));
     }
@@ -898,3 +946,6 @@ pub(crate) fn localize(options: &mut [PrinterOption], ppd: &[u8], lang: &str) {
         }
     }
 }
+
+// A local spooler can forward documents to a remote queue.
+const SYSTEM_PRINTING: bool = false;

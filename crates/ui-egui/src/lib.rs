@@ -899,3 +899,6 @@ pub struct PdfCraftApp {
 /// Host hook invoked immediately after eframe writes its native window settings.
 #[cfg(target_os = "windows")]
 pub type WindowPlacementSaver = dyn Fn(&mut dyn eframe::Storage);
+
+/// Fixed fork policy. Preferences, launcher flags and nightly profiles cannot enable services.
+pub const EXTERNAL_SERVICES: bool = false;

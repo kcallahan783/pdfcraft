@@ -51,6 +51,9 @@ pub fn office_to_pdf(name: &str, _bytes: &[u8]) -> Result<Vec<u8>, CreateError> 
 /// Convert the Office document `bytes` named `name` to PDF bytes with LibreOffice.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn office_to_pdf(name: &str, bytes: &[u8]) -> Result<Vec<u8>, CreateError> {
+    if !EXTERNAL_PROGRAMS {
+        return Err(CreateError::Office("LibreOffice is disabled in this offline build".into()));
+    }
     native::check_override(name, std::env::var_os("PDFCRAFT_SOFFICE").as_deref())?;
     let program = native::libreoffice().ok_or_else(|| {
         CreateError::Office(format!(
@@ -794,3 +797,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+const EXTERNAL_PROGRAMS: bool = false;

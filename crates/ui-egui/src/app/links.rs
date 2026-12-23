@@ -5,7 +5,7 @@ use super::{OpenRequest, PendingDestination, PendingRemoteLink, open_worker};
 impl PdfCraftApp {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn open_remote_link(&mut self, source: DocId, file: String, destination: pdfcraft_render::RemoteDestination) {
-        if self.pending_remote_link.is_some() || self.pending_link.is_some() {
+        if !crate::EXTERNAL_SERVICES || self.pending_remote_link.is_some() || self.pending_link.is_some() {
             return;
         }
         let Some(source_doc) = self.session.get(source) else { return };
@@ -191,7 +191,9 @@ impl PdfCraftApp {
     /// [`Self::request_document_url`]. This runs outside a pass, so the URL waits on
     /// `pending_urls` and the frame opens it through the runtime.
     pub fn open_url(&mut self, url: &str) {
-        self.pending_urls.push(url.to_string());
+        if crate::EXTERNAL_SERVICES {
+            self.pending_urls.push(url.to_string());
+        }
     }
 
     /// A document asks to open `url` (a link, a button's URI action or `app.launchURL`). Web and
@@ -199,6 +201,9 @@ impl PdfCraftApp {
     /// (#90, #91). While one request is waiting, further ones are dropped, so a script can't
     /// queue up a stream of dialogs.
     pub fn request_document_url(&mut self, url: &str, origin: LinkOrigin) {
+        if !crate::EXTERNAL_SERVICES {
+            return;
+        }
         match pdfcraft_engine::links::document_url(url) {
             Ok(url) => {
                 if self.pending_link.is_none() && self.pending_remote_link.is_none() {

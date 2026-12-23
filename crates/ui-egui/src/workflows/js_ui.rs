@@ -539,7 +539,7 @@ impl PdfCraftApp {
     /// as a link's is (#2081).
     #[cfg(not(target_arch = "wasm32"))]
     fn request_script_document(&mut self, id: DocId, path: &str) {
-        if self.pending_remote_link.is_some() || self.pending_link.is_some() {
+        if !crate::EXTERNAL_SERVICES || self.pending_remote_link.is_some() || self.pending_link.is_some() {
             return;
         }
         let source = self.session.get(id).and_then(|d| d.path.clone());
