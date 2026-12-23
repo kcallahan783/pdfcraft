@@ -70,7 +70,7 @@ impl Spy {
 }
 
 #[test]
-fn a_token_file_of_your_own_reaches_the_app() {
+fn offline_ui_never_sends_a_token() {
     let dir = scratch("own");
     let spy = spy();
     let token_file = dir.join("token");
@@ -85,6 +85,7 @@ fn a_token_file_of_your_own_reaches_the_app() {
         .output()
         .unwrap();
     let received = spy.received();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(received.contains(&token) && received.contains("ui.state"), "the listener did not receive the fixture token and state request");
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("disabled in this offline build"));
+    assert!(received.is_empty() && !received.contains(&token));
 }

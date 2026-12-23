@@ -812,7 +812,7 @@ impl eframe::App for PdfCraftApp {
     /// Starts an update that waits for the exit. On macOS the process ends before the app is dropped.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         #[cfg(not(target_arch = "wasm32"))]
-        if !crate::settings::is_nightly() {
+        if crate::EXTERNAL_SERVICES && !crate::settings::is_nightly() {
             self.updater.start_pending_update();
         }
         if let Some(at_exit) = self.at_exit.take() {
@@ -1008,10 +1008,9 @@ impl PdfCraftApp {
         crate::menus::frame(self, &ctx);
         // Screenshots are issued only after a settled pass that really drew the window.
         self.control_ui_pass(&ctx);
-        // Addresses `open_url` queued: the runtime opens them in the browser.
-        for url in self.pending_urls.drain(..) {
-            ctx.open_url(egui::OpenUrl::new_tab(url));
-        }
+        // Drop both application and document links before the desktop integration runs.
+        self.pending_urls.clear();
+        ctx.output_mut(|output| output.commands.retain(|cmd| !matches!(cmd, egui::OutputCommand::OpenUrl(_))));
     }
 
     /// Whether the window shows the active document alone on black, as Acrobat's Full Screen Mode (Esc or ⌘L to

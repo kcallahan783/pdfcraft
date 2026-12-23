@@ -33,6 +33,6 @@ craft-image-codecs = { workspace = true }
 winresource = "0.1"
 
 [features]
-default = ["mcp"]
+default = []
 # The opt-in MCP server (`pdfcraft-cli mcp`). Build with --no-default-features to leave it out.
 mcp = ["pdfcraft-automation/mcp"]

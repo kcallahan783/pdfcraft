@@ -1,3 +1,5 @@
+> **Offline fork** — Read [OFFLINE.md](OFFLINE.md) before building or running. The upstream instructions and feature list below describe the connected edition.
+
 <p align="center">
   <a href="https://getartcraft.com/">
     <picture>

@@ -1,8 +1,6 @@
 #![cfg(target_os = "linux")]
-//! The logger must reach disk while the real desktop app is running, before it can be closed, and
-//! `--control 0` must say on standard error which port the system picked (#9158).
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+//! Check startup logging without relying on an automation listener.
+use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -41,13 +39,10 @@ fn startup_breadcrumbs_reach_the_portable_log_before_quit() {
         std::fs::copy(bin, &exe).unwrap();
     }
     std::fs::write(root.join("portable.txt"), []).unwrap();
-    let mut secret = [0_u8; 32];
-    std::fs::File::open("/dev/urandom").unwrap().read_exact(&mut secret).unwrap();
-    let token: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut app = Running(
         Command::new(exe)
-            .args(["--new-window", "--control", "0"])
-            .env("PDFCRAFT_CONTROL_TOKEN", &token)
+            .arg("--new-window")
+            .env_remove("PDFCRAFT_CONTROL_PORT")
             .env("HOME", &root)
             .env("XDG_RUNTIME_DIR", &root)
             .env("XDG_CONFIG_HOME", &root)
@@ -58,37 +53,17 @@ fn startup_breadcrumbs_reach_the_portable_log_before_quit() {
             .env("PDFCRAFT_RENDERER", "gl")
             .env("RUST_LOG", "info")
             .env("LIBGL_ALWAYS_SOFTWARE", "1")
-            .stderr(Stdio::piped())
+            .stderr(Stdio::inherit())
             .spawn()
             .unwrap(),
     );
-    // The address the app prints once it listens; the rest of standard error is drained so the app
-    // never blocks on a full pipe.
-    let (addresses, address) = std::sync::mpsc::channel::<SocketAddr>();
-    let stderr = app.0.stderr.take().unwrap();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            if let Some(addr) = line.strip_prefix("pdfcraft: control server listening on ").and_then(|a| a.parse().ok()) {
-                let _ = addresses.send(addr);
-            }
-        }
-    });
     let deadline = Instant::now() + Duration::from_secs(60);
     let log = root.join("PdfCraftData/logs/pdfcraft.log");
-    let mut listening = None;
-    let mut socket = loop {
-        listening = listening.or_else(|| address.try_recv().ok());
-        if log.exists()
-            && std::fs::read_to_string(&log).unwrap_or_default().contains("first UI pass finished")
-            && let Some(addr) = listening
-            && let Ok(socket) = TcpStream::connect(addr)
-        {
-            break socket;
-        }
-        assert!(app.0.try_wait().unwrap().is_none(), "PdfCraft exited during startup");
-        assert!(Instant::now() < deadline, "listening on {listening:?}; startup log: {:?}", std::fs::read_to_string(&log));
+    while !std::fs::read_to_string(&log).unwrap_or_default().contains("first UI pass finished") {
+        assert!(app.0.try_wait().unwrap().is_none(), "app exited before first frame");
+        assert!(Instant::now() < deadline, "first frame timed out");
         std::thread::sleep(Duration::from_millis(100));
-    };
+    }
     let log = std::fs::read_to_string(log).unwrap();
     let mut rest = log.as_str();
     for stage in [
@@ -104,18 +79,15 @@ fn startup_breadcrumbs_reach_the_portable_log_before_quit() {
     ] {
         rest = rest.split_once(stage).unwrap_or_else(|| panic!("missing or misordered stage {stage}: {log}")).1;
     }
-    socket.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    let mut read = BufReader::new(socket.try_clone().unwrap());
-    for (method, params) in [("auth", serde_json::json!({"token":token})), ("ui.quit", serde_json::json!({}))] {
-        writeln!(socket, "{}", serde_json::json!({"id":1,"method":method,"params":params})).unwrap();
-        let mut reply = String::new();
-        read.read_line(&mut reply).unwrap();
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&reply).unwrap()["ok"], true);
-    }
-    while app.0.try_wait().unwrap().is_none() {
-        assert!(Instant::now() < deadline, "PdfCraft did not quit");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert!(app.0.wait().unwrap().success());
+    drop(app);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn offline_launch_refuses_control_and_update_helpers() {
+    for args in [vec!["--control", "0"], vec!["--finish-update"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_pdfcraft")).args(args).output().unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("disabled in this offline build"));
+    }
 }
